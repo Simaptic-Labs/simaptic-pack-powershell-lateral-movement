@@ -32,7 +32,7 @@ techniques:
 background: false
 output_extension:
 needs_admin: false
-opsec_safe: true
+opsec_safe: false
 language: powershell
 min_language_version: '2'
 comments:

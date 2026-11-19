@@ -5,6 +5,12 @@ All notable changes to `empire-pack-powershell-lateral-movement` are documented 
 [semver](https://semver.org): patch for a module fix, minor for a new module or
 option, major for a removed or renamed module or a removed option.
 
+## [1.0.1]
+
+### Fixed
+
+- `invoke_smbexec` is now marked `opsec_safe: false`, since it creates a service on the target, as its psexec sibling is marked.
+
 ## [1.0.0]
 
 ### Added

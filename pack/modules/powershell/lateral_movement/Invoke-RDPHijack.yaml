@@ -23,10 +23,6 @@ min_language_version: '2'
 comments:
   - https://medium.com/@intruder_/remote-desktop-session-hijacking-55bc7563a4c3
 options:
-  - name: Agent
-    description: Agent to run module on.
-    required: true
-    value: ''
   - name: SessionID
     description: Target RDP session ID to hijack. Use 'query user' to enumerate.
     required: false

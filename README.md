@@ -1,4 +1,4 @@
-# empire-pack-powershell-lateral-movement
+# simaptic-pack-powershell-lateral-movement
 
 PowerShell lateral movement modules
 

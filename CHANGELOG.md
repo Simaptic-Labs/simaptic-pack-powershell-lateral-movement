@@ -5,6 +5,12 @@ All notable changes to `simaptic-pack-powershell-lateral-movement` are documente
 [semver](https://semver.org): patch for a module fix, minor for a new module or
 option, major for a removed or renamed module or a removed option.
 
+## [1.0.2]
+
+### Fixed
+
+- `invoke_psexec` error message still referenced "Empire Agent"; renamed to "Simaptic beacon".
+
 ## [1.0.1]
 
 ### Fixed

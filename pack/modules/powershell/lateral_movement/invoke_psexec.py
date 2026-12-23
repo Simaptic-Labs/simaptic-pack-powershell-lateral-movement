@@ -72,7 +72,7 @@ class Module:
             else:
                 # with strict options this shouldn't be reached but ensures no silent failures
                 raise ModuleValidationException(
-                    "Invalid language for Empire Agent Selected"
+                    "Invalid language for Simaptic beacon selected"
                 )
 
             if launcher == "":

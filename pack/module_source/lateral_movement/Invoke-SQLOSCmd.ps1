@@ -48,13 +48,14 @@ Function  Get-SQLConnectionObject
     {
         if(-not $Instance){$Instance = $env:COMPUTERNAME}
         $Connection = New-Object -TypeName System.Data.SqlClient.SqlConnection
-        if($Username -and $Password){$Connection.ConnectionString = "Server=$DacConn$Instance;Database=$Database;User ID=$Username;Password=$Password;Connection Timeout=$TimeOut"}
-        else
-        {
-            $UserDomain = [Environment]::UserDomainName
-            $Username = [Environment]::UserName
-            $ConnectionectUser = "$UserDomain\$Username"
+        if(-not $Username) {
             $Connection.ConnectionString = "Server=$DacConn$Instance;Database=$Database;Integrated Security=SSPI;Connection Timeout=1"
+        }
+        elseif ($Username -like "*\*") {
+            $Connection.ConnectionString = "Server=$DacConn$Instance;Database=$Database;Integrated Security=SSPI;Connection Timeout=$TimeOut"
+        }
+        else {
+            $Connection.ConnectionString = "Server=$DacConn$Instance;Database=$Database;User ID=$Username;Password=$Password;Connection Timeout=$TimeOut"
         }
         return $Connection
     }
@@ -174,61 +175,87 @@ Function  Invoke-SQLOSCmd
     }
     Process
     {
-        $ComputerName = Get-ComputerNameFromInstance -Instance $Instance
-        if(-not $Instance){$Instance = $env:COMPUTERNAME}
-        if($DAC){$Connection = Get-SQLConnectionObject -Instance $Instance -Username $Username -Password $Password -DAC -TimeOut $TimeOut}
-        else{$Connection = Get-SQLConnectionObject -Instance $Instance -Username $Username -Password $Password -TimeOut $TimeOut}
+        $ImpCtx = $null
+        $ImpTok = [IntPtr]::Zero
+        try {
+            if ($Username -like "*\*") {
+                $Parts = $Username.Split('\')
+                Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+public class SqlImpersonator {
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool LogonUser(string lpszUsername, string lpszDomain, string lpszPassword, int dwLogonType, int dwLogonProvider, out IntPtr phToken);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool CloseHandle(IntPtr hObject);
+}
+"@ -ErrorAction SilentlyContinue
+                $r = [SqlImpersonator]::LogonUser($Parts[1], $Parts[0], $Password, 2, 0, [ref]$ImpTok)
+                if($r) {
+                    $ImpCtx = (New-Object Security.Principal.WindowsIdentity($ImpTok)).Impersonate()
+                }
+            }
+            $ComputerName = Get-ComputerNameFromInstance -Instance $Instance
+            if(-not $Instance){$Instance = $env:COMPUTERNAME}
+            if($DAC){$Connection = Get-SQLConnectionObject -Instance $Instance -Username $Username -Password $Password -DAC -TimeOut $TimeOut}
+            else{$Connection = Get-SQLConnectionObject -Instance $Instance -Username $Username -Password $Password -TimeOut $TimeOut}
 
-        $Connection.Open()
-        "$Instance : Connection Success."
-        $DisableShowAdvancedOptions = 0
-        $DisableXpCmdshell = 0
+            $Connection.Open()
+            "$Instance : Connection Success."
+            $DisableShowAdvancedOptions = 0
+            $DisableXpCmdshell = 0
 
-        $Query = "SELECT    '$ComputerName' as [ComputerName],
-            '$Instance' as [Instance],
-            CASE
-            WHEN IS_SRVROLEMEMBER('sysadmin') =  0 THEN 'No'
-            ELSE 'Yes'
-        END as IsSysadmin"
-        $TblSysadminStatus = Get-SQLQuery -Instance $Instance -Query $Query -Username $Username -Password $Password
+            $Query = "SELECT    '$ComputerName' as [ComputerName],
+                '$Instance' as [Instance],
+                CASE
+                WHEN IS_SRVROLEMEMBER('sysadmin') =  0 THEN 'No'
+                ELSE 'Yes'
+            END as IsSysadmin"
+            $TblSysadminStatus = Get-SQLQuery -Instance $Instance -Query $Query -Username $Username -Password $Password
 
-        if($TblSysadminStatus.IsSysadmin -eq 'Yes')
-        {
-            "$Instance : You are a sysadmin."
-            $IsXpCmdshellEnabled = Get-SQLQuery -Instance $Instance -Query "sp_configure 'xp_cmdshell'" -Username $Username -Password $Password
-            $IsShowAdvancedEnabled = Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options'" -Username $Username -Password $Password
+            if($TblSysadminStatus.IsSysadmin -eq 'Yes')
+            {
+                "$Instance : You are a sysadmin."
+                $IsXpCmdshellEnabled = Get-SQLQuery -Instance $Instance -Query "sp_configure 'xp_cmdshell'" -Username $Username -Password $Password
+                $IsShowAdvancedEnabled = Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options'" -Username $Username -Password $Password
+            }
+            else{"$Instance : You are not a sysadmin. This command requires sysadmin privileges.";return}
+
+            if ($IsShowAdvancedEnabled.config_value -eq 1){"$Instance : Show Advanced Options is already enabled."}
+            else
+            {
+                "$Instance : Show Advanced Options is disabled."
+                $DisableShowAdvancedOptions = 1
+                Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options',1;RECONFIGURE" -Username $Username -Password $Password
+                $IsShowAdvancedEnabled2 = Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options'" -Username $Username -Password $Password
+                if($IsShowAdvancedEnabled2.config_value -eq 1){"$Instance : Enabled Show Advanced Options."}
+                else{"$Instance : Enabling Show Advanced Options failed. Aborting.";return}
+            }
+            if ($IsXpCmdshellEnabled.config_value -eq 1){"$Instance : xp_cmdshell is already enabled."}
+            else
+            {
+                "$Instance : xp_cmdshell is disabled."
+                $DisableXpCmdshell = 1
+                Get-SQLQuery -Instance $Instance -Query "sp_configure 'xp_cmdshell',1;RECONFIGURE" -Username $Username -Password $Password
+                $IsXpCmdshellEnabled2 = Get-SQLQuery -Instance $Instance -Query 'sp_configure xp_cmdshell' -Username $Username -Password $Password
+                if($IsXpCmdshellEnabled2.config_value -eq 1){"$Instance : Enabled xp_cmdshell."}
+                else{"$Instance : Enabling xp_cmdshell failed. Aborting.";return}
+            }
+            "$Instance : Running command: $Command"
+            $Query = "EXEC master..xp_cmdshell '$Command'"
+            $CmdResults = Get-SQLQuery -Instance $Instance -Query $Query -Username $Username -Password $Password
+            ""
+            $CmdResults.output
+            if($DisableXpCmdshell -eq 1){"$Instance : Disabling xp_cmdshell";Get-SQLQuery -Instance $Instance -Query "sp_configure 'xp_cmdshell',0;RECONFIGURE" -Username $Username -Password $Password}
+            if($DisableShowAdvancedOptions -eq 1){"$Instance : Disabling Show Advanced Options";Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options',0;RECONFIGURE" -Username $Username -Password $Password}
+            $Connection.Close()
+            $Connection.Dispose()
         }
-        else{"$Instance : You are not a sysadmin. This command requires sysadmin privileges.";return}
-
-        if ($IsShowAdvancedEnabled.config_value -eq 1){"$Instance : Show Advanced Options is already enabled."}
-        else
-        {
-            "$Instance : Show Advanced Options is disabled."
-            $DisableShowAdvancedOptions = 1
-            Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options',1;RECONFIGURE" -Username $Username -Password $Password
-            $IsShowAdvancedEnabled2 = Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options'" -Username $Username -Password $Password
-            if($IsShowAdvancedEnabled2.config_value -eq 1){"$Instance : Enabled Show Advanced Options."}
-            else{"$Instance : Enabling Show Advanced Options failed. Aborting.";return}
+        finally {
+            if($ImpCtx) { $ImpCtx.Undo() }
+            if($ImpTok -ne [IntPtr]::Zero) { [SqlImpersonator]::CloseHandle($ImpTok) | Out-Null }
         }
-        if ($IsXpCmdshellEnabled.config_value -eq 1){"$Instance : xp_cmdshell is already enabled."}
-        else
-        {
-            "$Instance : xp_cmdshell is disabled."
-            $DisableXpCmdshell = 1
-            Get-SQLQuery -Instance $Instance -Query "sp_configure 'xp_cmdshell',1;RECONFIGURE" -Username $Username -Password $Password
-            $IsXpCmdshellEnabled2 = Get-SQLQuery -Instance $Instance -Query 'sp_configure xp_cmdshell' -Username $Username -Password $Password
-            if($IsXpCmdshellEnabled2.config_value -eq 1){"$Instance : Enabled xp_cmdshell."}
-            else{"$Instance : Enabling xp_cmdshell failed. Aborting.";return}
-        }
-        "$Instance : Running command: $Command"
-        $Query = "EXEC master..xp_cmdshell '$Command'"
-        $CmdResults = Get-SQLQuery -Instance $Instance -Query $Query -Username $Username -Password $Password
-        ""
-        $CmdResults.output
-        if($DisableXpCmdshell -eq 1){"$Instance : Disabling xp_cmdshell";Get-SQLQuery -Instance $Instance -Query "sp_configure 'xp_cmdshell',0;RECONFIGURE" -Username $Username -Password $Password}
-        if($DisableShowAdvancedOptions -eq 1){"$Instance : Disabling Show Advanced Options";Get-SQLQuery -Instance $Instance -Query "sp_configure 'Show Advanced Options',0;RECONFIGURE" -Username $Username -Password $Password}
-        $Connection.Close()
-        $Connection.Dispose()
     }
     End
     {

@@ -5,6 +5,16 @@ All notable changes to `simaptic-pack-powershell-lateral-movement` are documente
 [semver](https://semver.org): patch for a module fix, minor for a new module or
 option, major for a removed or renamed module or a removed option.
 
+## [1.0.3]
+
+### Fixed
+
+- `Invoke-SQLOSCmd` works with `DOMAIN\user` credentials: it impersonates the supplied user via `LogonUser` (inside a try/finally that always reverts) and connects with integrated auth, instead of passing domain credentials in a `User ID`/`Password` connection string that SQL Server rejects.
+
+### Changed
+
+- `invoke_psexec` now documents that its internal `Payload` option must stay ordered before the options that `depends_on` it, so the server's internal-option default injection can resolve the dependency.
+
 ## [1.0.2]
 
 ### Fixed

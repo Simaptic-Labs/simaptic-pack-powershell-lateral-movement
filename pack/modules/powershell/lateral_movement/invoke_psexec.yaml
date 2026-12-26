@@ -35,6 +35,11 @@ min_language_version: '2'
 comments:
   - https://github.com/rapid7/metasploit-framework/blob/master/tools/psexec.rb
 options:
+  # Order matters: the internal Payload option must stay listed before any option
+  # whose `depends_on` references it (Listener, Language, Command, UserAgent, Proxy,
+  # ProxyCreds). The server injects internal-option defaults into params during a
+  # single in-order pass over the options, so a dependent listed before Payload would
+  # not see its default and would fall back to an empty value ("Invalid listener:").
   - name: Payload
     description: Manually build command or use Empire.
     required: true

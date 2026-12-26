@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   pack:
-    uses: Simaptic-Labs/simaptic-pack-ci/.github/workflows/pack.yml@3e88062edd168a696c3336ea4b83c022c3767cfd
+    uses: Simaptic-Labs/simaptic-pack-ci/.github/workflows/pack.yml@40a999cc88e3971ea71ffdf6b7a1c134e94f0598
     with:
       simaptic-ref: main
       release: true
